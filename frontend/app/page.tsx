@@ -50,7 +50,7 @@ export default function Home() {
     return () => window.removeEventListener("beforeunload", warn);
   }, [isSaving]);
 
-  // A 401 while signed in (session expired, or ended by a password reset elsewhere) returns to
+  // A 401 while signed in (e.g. the session expired) returns to
   // sign-in with an explanation, instead of leaving a board whose saves can never succeed.
   useEffect(() => {
     onSessionExpired(() => {

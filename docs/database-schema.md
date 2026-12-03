@@ -11,7 +11,6 @@ The store is Postgres. The schema is the `SCHEMA` string in `backend/app/reposit
 | `columns` | `row_id` (PK), `id`, `board_id`, `name`, `accent`, `position` | `UNIQUE(board_id, id)`. Always five per board. |
 | `cards` | `row_id` (PK), `id`, `board_id`, `column_id`, `title`, `details`, `position` | `UNIQUE(board_id, id)`. |
 | `sessions` | `token_hash` (PK), `user_id`, `created_at`, `expires_at` | Only the SHA-256 hash of the session token is stored. Sessions last 7 days. |
-| `password_resets` | `token_hash` (PK), `user_id`, `created_at`, `expires_at`, `used` | Hash only. Tokens last 30 minutes and work once. |
 | `ai_chat_messages` | `row_id` (PK), `user_id` (indexed), `board_id`, `role`, `content`, `created_at` | Every AI prompt and reply, for analysis in SQL. Not exposed through the API. |
 
 Ids are text (random hex for users and boards). Timestamps are ISO 8601 strings in UTC.
@@ -21,7 +20,6 @@ Ids are text (random hex for users and boards). Timestamps are ISO 8601 strings 
 ```
 users 1 --- n boards 1 --- 5 columns 1 --- n cards
 users 1 --- n sessions
-users 1 --- n password_resets
 ```
 
 Tables are linked by id, without foreign-key constraints. The repository keeps them consistent: deleting a board deletes its columns and cards in the same transaction.

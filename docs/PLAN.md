@@ -748,12 +748,40 @@ Reported in production: "remove all cards with number 2" deleted the card whose 
 - An id-mentioning reply is repaired rather than refused: a usable answer with titles in place of ids is better than an error.
 - Free-text answers to questions (for example a card count) cannot be checked in code; the prompt and the eval cover them. Partial matches can still happen; the change list and Apply make them visible before anything is removed.
 
+## Part 23: Security Review Fixes
+
+A security scan of the repository and its history found no committed secrets, but two real problems. `/forgot-password` returned a working reset token for any username, so anyone who knew a username could take over that account. And uvicorn runs with `--forwarded-allow-ips "*"`, which makes it take the client IP from the leftmost `X-Forwarded-For` entry, a value the client controls; a client calling the backend directly could get a fresh per-IP rate-limit bucket on every request and guess passwords without limit.
+
+### Checklist
+
+- [x] Remove password reset completely (user's choice, over hiding the link, which would leave the endpoint callable): routes, models, repository methods, the `password_resets` table from the schema, the frontend screens, API calls and styles.
+- [x] Login limited to 10 attempts per minute per username (`login_limiter`), on top of the per-IP limit. A forged `X-Forwarded-For` cannot get around it.
+- [x] `docker-compose.yml`: ports bound to 127.0.0.1; `POSTGRES_PASSWORD` read from `.env`, defaulting to `kanban` for local use.
+- [x] `ci.yml`: `TEST_DATABASE_URL` points at `kanban_test`, not the main database the tests would empty; a comment marks the service credentials as throwaway.
+- [x] uv pinned to 0.11.32 in `ci.yml` (versioned GitHub release installer) and `backend/Dockerfile` (`ghcr.io/astral-sh/uv:0.11.32`), instead of whatever is latest.
+- [x] README "Security notes" section; `docs/architecture.md`, `docs/database-schema.md`, `docs/deployment.md`, `docs/testing.md`, `backend/README.md`, `AGENTS.md` updated.
+
+### Part 23 validation record
+
+- [x] `uv run pytest -q`: 141 passed (145 - 6 reset tests + 2: reset routes return 404, login limit per username across different client IPs).
+- [x] `npm run lint`, `npx tsc --noEmit` pass. `npm run test -- --run`: 6 files, 74 tests (79 - 6 reset tests + 1: no reset offered on sign-in).
+- [x] `npm run build`: the default Turbopack build fails in the cloud sandbox on the Google Fonts download, identically on the unchanged code; `next build --webpack` passes. CI runs the normal build.
+- [x] `npm run test:e2e` on desktop, pixel-7 and galaxy-s24-ultra: 37 passed, 2 skipped by design. iphone-13 not run: no WebKit in the sandbox.
+- [x] Load check and AI eval not run: no repository, pool or AI prompt change.
+
+### Part 23 decisions
+
+- No password reset (user's choice). The app collects no email, so nothing can prove the person asking owns the account. A user who forgets a password signs up again.
+- `--forwarded-allow-ips "*"` is left as it is for now. The right value depends on exactly how Render and Vercel set `X-Forwarded-For`, which could not be checked from the sandbox; a wrong guess would put every visitor in one rate-limit bucket. The per-username login limit covers the account-guessing risk regardless. Sign-up spam from forged IPs is still possible until this is settled.
+- The existing `password_resets` table on the live Neon database is not dropped by the code (there is no migration tool). Drop it by hand: `DROP TABLE IF EXISTS password_resets;`.
+
 ## Future Scope
 
 - In-app OneDrive / Google Drive upload (picker SDK + OAuth app registration) - not needed on Android, where the system picker already reaches both.
 - Larger or full-length attachments after a paid Groq tier, or chunked summarisation.
 - Shrinking large camera photos in the browser before upload, so photos over 4 MB can be attached.
 - Removing cold starts entirely: keep-alive ping or a paid Render instance.
+
 
 ## Cross-Phase Completion Checks
 

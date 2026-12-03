@@ -49,10 +49,7 @@ Auth (`/api/auth`):
 | `POST /login` | 401 on any bad credential, without saying which field was wrong |
 | `POST /logout` | deletes the session |
 | `GET /me` | the signed-in user; 401 without a valid session |
-| `POST /forgot-password` | always 200; `reset_token` is `null` for an unknown username |
-| `POST /reset-password` | 400 on an invalid, expired or used token; on success signs out all of that user's sessions |
-
-There is no email provider. The reset token is returned in the response and the frontend shows the reset link on screen.
+There is no password reset. The app collects no email, so nothing can prove that the person asking owns the account; a reset that answered by username alone would let anyone take over any account.
 
 Boards (`/api/boards`), all requiring a session:
 
@@ -81,13 +78,14 @@ Repository errors map to HTTP in `main.py`: board not found 404, last board 409,
 - Every operation borrows a connection from a `psycopg_pool.ConnectionPool` (1 to 10 connections, health-checked on checkout because Neon drops idle connections) and runs in one transaction. Postgres handles concurrency; there is no application lock. Nothing else in the code should open its own connection.
 - Pydantic validation runs on the way in and again when a board is read back.
 - Text is trimmed before its length is checked, so a whitespace-only title is rejected instead of being stored empty. A null character is rejected, because Postgres text cannot hold one.
-- Passwords are bcrypt hashes. Session and reset tokens are stored only as SHA-256 hashes. Sessions last 7 days, reset tokens 30 minutes.
+- Passwords are bcrypt hashes. Session tokens are stored only as SHA-256 hashes. Sessions last 7 days.
 
 ### Rate limits
 
 Both limiters are in memory (`rate_limit.py`), which is enough for the single backend instance, and they sweep idle keys every 500 hits so memory stays bounded.
 
-- **Auth**: sign-up, login, forgot-password and reset-password share 20 requests per minute per client IP (`KANBAN_AUTH_RATE_LIMIT` overrides it). `/me` and `/logout` are not limited.
+- **Auth**: sign-up and login share 20 requests per minute per client IP (`KANBAN_AUTH_RATE_LIMIT` overrides it). `/me` and `/logout` are not limited.
+- **Login per username**: 10 attempts per minute per username, whatever the client IP. The per-IP key comes from `X-Forwarded-For`, which a client calling the backend directly can forge; the username key cannot be dodged that way, so password guessing against one account stays capped.
 - **AI**: 10 requests per minute per account, through the `ai_user` dependency.
 
 The Dockerfile runs uvicorn with `--proxy-headers --forwarded-allow-ips "*"`, so `request.client.host` is the visitor's IP from `X-Forwarded-For` rather than the proxy's. Without that, every visitor would share one auth bucket. Accepted trade-off: someone calling the backend URL directly can forge that header to dodge the per-IP limit; bcrypt cost and the per-account AI limit still apply.
@@ -104,7 +102,7 @@ The Dockerfile runs uvicorn with `--proxy-headers --forwarded-allow-ips "*"`, so
 
 `<Board>` is rendered with `key={username}`, so React remounts it on every login, logout and sign-up. Without that, client-only state such as the AI chat history would stay visible under the next account.
 
-A 401 from any request outside `/auth/*` means the session ended (expired, or a password reset elsewhere). `lib/api.ts` reports it through `onSessionExpired`, and `page.tsx` returns to sign-in with a notice.
+A 401 from any request outside `/auth/*` means the session ended (for example, it expired). `lib/api.ts` reports it through `onSessionExpired`, and `page.tsx` returns to sign-in with a notice.
 
 ### Saving
 

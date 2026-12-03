@@ -3,8 +3,8 @@ import os
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Response
 
 from ..deps import SESSION_COOKIE_NAME, get_current_user, get_repository
-from ..models import ForgotPasswordRequest, ForgotPasswordResponse, LoginRequest, ResetPasswordRequest, SignupRequest, UserResponse
-from ..rate_limit import enforce_auth_rate_limit
+from ..models import LoginRequest, SignupRequest, UserResponse
+from ..rate_limit import enforce_auth_rate_limit, login_limiter
 from ..repository import KanbanRepository, UsernameTakenError
 
 router = APIRouter(prefix="/api/auth")
@@ -43,6 +43,7 @@ def signup(payload: SignupRequest, response: Response, repository: KanbanReposit
 
 @router.post("/login", response_model=UserResponse, dependencies=[Depends(enforce_auth_rate_limit)])
 def login(payload: LoginRequest, response: Response, repository: KanbanRepository = Depends(get_repository)) -> UserResponse:
+    login_limiter.hit(payload.username)
     user = repository.authenticate_user(payload.username, payload.password)
     if user is None:
         raise HTTPException(status_code=401, detail="Invalid username or password")
@@ -66,15 +67,3 @@ def logout(
 def me(user: UserResponse = Depends(get_current_user)) -> UserResponse:
     return user
 
-
-@router.post("/forgot-password", response_model=ForgotPasswordResponse, dependencies=[Depends(enforce_auth_rate_limit)])
-def forgot_password(payload: ForgotPasswordRequest, repository: KanbanRepository = Depends(get_repository)) -> ForgotPasswordResponse:
-    token = repository.create_password_reset(payload.username)
-    return ForgotPasswordResponse(message="If that account exists, a reset link has been generated.", reset_token=token)
-
-
-@router.post("/reset-password", dependencies=[Depends(enforce_auth_rate_limit)])
-def reset_password(payload: ResetPasswordRequest, repository: KanbanRepository = Depends(get_repository)) -> dict[str, bool]:
-    if not repository.reset_password(payload.token, payload.new_password):
-        raise HTTPException(status_code=400, detail="Invalid or expired reset token")
-    return {"ok": True}

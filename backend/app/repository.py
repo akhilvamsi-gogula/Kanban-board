@@ -12,7 +12,6 @@ from psycopg_pool import ConnectionPool, PoolTimeout
 from .models import BoardResponse, BoardSummary, BoardUpdate, CardModel, ColumnModel, UserResponse
 
 SESSION_TTL = timedelta(days=7)
-RESET_TOKEN_TTL = timedelta(minutes=30)
 DEFAULT_BOARD_NAME = "My board"
 
 DEFAULT_COLUMNS = [
@@ -61,13 +60,6 @@ CREATE TABLE IF NOT EXISTS sessions (
   user_id TEXT NOT NULL,
   created_at TEXT NOT NULL,
   expires_at TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS password_resets (
-  token_hash TEXT PRIMARY KEY,
-  user_id TEXT NOT NULL,
-  created_at TEXT NOT NULL,
-  expires_at TEXT NOT NULL,
-  used BOOLEAN NOT NULL DEFAULT FALSE
 );
 CREATE TABLE IF NOT EXISTS ai_chat_messages (
   row_id BIGSERIAL PRIMARY KEY,
@@ -262,42 +254,6 @@ class KanbanRepository:
         with self._conn() as conn:
             conn.execute("DELETE FROM sessions WHERE token_hash = %s", (hash_token(token),))
             conn.commit()
-
-    def _delete_all_sessions_for_user(self, conn: psycopg.Connection, user_id: str) -> None:
-        conn.execute("DELETE FROM sessions WHERE user_id = %s", (user_id,))
-
-    # -- password reset -------------------------------------------------------
-
-    def create_password_reset(self, username: str) -> str | None:
-        with self._conn() as conn:
-            row = conn.execute("SELECT id FROM users WHERE username = %s", (username,)).fetchone()
-            if row is None:
-                return None
-            token = secrets.token_urlsafe(32)
-            now = _now()
-            conn.execute(
-                "INSERT INTO password_resets (token_hash, user_id, created_at, expires_at, used) VALUES (%s, %s, %s, %s, FALSE)",
-                (hash_token(token), row["id"], _isoformat(now), _isoformat(now + RESET_TOKEN_TTL)),
-            )
-            conn.commit()
-        return token
-
-    def reset_password(self, token: str, new_password: str) -> bool:
-        token_hash = hash_token(token)
-        with self._conn() as conn:
-            row = conn.execute(
-                "SELECT user_id, expires_at, used FROM password_resets WHERE token_hash = %s", (token_hash,)
-            ).fetchone()
-            if row is None or row["used"] or _parse(row["expires_at"]) < _now():
-                return False
-            conn.execute(
-                "UPDATE users SET password_hash = %s WHERE id = %s",
-                (_hash_password(new_password), row["user_id"]),
-            )
-            conn.execute("UPDATE password_resets SET used = TRUE WHERE token_hash = %s", (token_hash,))
-            self._delete_all_sessions_for_user(conn, row["user_id"])
-            conn.commit()
-        return True
 
     # -- boards ----------------------------------------------------------------
 

@@ -2,7 +2,7 @@
 
 The backend is a FastAPI service for multi-user Kanban board persistence and the optional AI co-pilot. It serves a smoke-test page at `/`, a health response at `/health`, and a JSON hello response at `/api/hello`.
 
-Auth routes: `POST /api/auth/{signup,login,logout,forgot-password,reset-password}`, `GET /api/auth/me`.
+Auth routes: `POST /api/auth/{signup,login,logout}`, `GET /api/auth/me`.
 
 Board routes (session-scoped, ownership-checked): `GET /api/boards`, `POST /api/boards`, `GET/PUT/PATCH/DELETE /api/boards/{board_id}`.
 

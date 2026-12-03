@@ -22,7 +22,7 @@ client = TestClient(app)
 # Every test starts by truncating all tables, so this must never point at a database whose
 # data you care about - it defaults to a dedicated kanban_test database, created if missing.
 TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL") or "postgresql://kanban:kanban@localhost:5432/kanban_test"
-_TABLES = ("cards", "columns", "boards", "password_resets", "sessions", "users", "ai_chat_messages")
+_TABLES = ("cards", "columns", "boards", "sessions", "users", "ai_chat_messages")
 
 
 def _ensure_test_database_exists() -> None:
@@ -56,6 +56,7 @@ def repository(shared_repository):
 def reset_rate_limits():
     rate_limit.ai_limiter.reset()
     rate_limit.auth_limiter.reset()
+    rate_limit.login_limiter.reset()
     yield
 
 
@@ -628,73 +629,13 @@ def test_logout_invalidates_session() -> None:
     assert me_response.status_code == 401
 
 
-def test_forgot_password_for_unknown_user_returns_200_without_token() -> None:
+def test_password_reset_endpoints_do_not_exist() -> None:
+    # Removed on purpose: without email there is no safe way to prove who is asking.
+    forgot = client.post("/api/auth/forgot-password", json={"username": "nobody"})
+    reset = client.post("/api/auth/reset-password", json={"token": "x", "new_password": "new-password"})
 
-    response = client.post("/api/auth/forgot-password", json={"username": "nobody"})
-
-    assert response.status_code == 200
-    assert response.json()["reset_token"] is None
-
-
-def test_forgot_password_reset_then_login_flow() -> None:
-    _signup(username="frank", password="old-password")
-    client.post("/api/auth/logout")
-
-    forgot_response = client.post("/api/auth/forgot-password", json={"username": "frank"})
-    reset_token = forgot_response.json()["reset_token"]
-    assert reset_token is not None
-
-    reset_response = client.post("/api/auth/reset-password", json={"token": reset_token, "new_password": "new-password"})
-    old_password_response = client.post("/api/auth/login", json={"username": "frank", "password": "old-password"})
-    new_password_response = client.post("/api/auth/login", json={"username": "frank", "password": "new-password"})
-
-    assert forgot_response.status_code == 200
-    assert reset_response.status_code == 200
-    assert old_password_response.status_code == 401
-    assert new_password_response.status_code == 200
-
-
-def test_reset_password_rejects_invalid_token() -> None:
-    response = client.post("/api/auth/reset-password", json={"token": "not-a-real-token", "new_password": "new-password"})
-
-    assert response.status_code == 400
-
-
-def test_reset_password_rejects_reusing_an_already_used_token() -> None:
-    _signup(username="gina", password="old-password")
-    client.post("/api/auth/logout")
-    reset_token = client.post("/api/auth/forgot-password", json={"username": "gina"}).json()["reset_token"]
-    first_use = client.post("/api/auth/reset-password", json={"token": reset_token, "new_password": "new-password-1"})
-
-    second_use = client.post("/api/auth/reset-password", json={"token": reset_token, "new_password": "new-password-2"})
-
-    assert first_use.status_code == 200
-    assert second_use.status_code == 400
-
-
-def test_reset_password_rejects_expired_token() -> None:
-    _signup(username="hank", password="old-password")
-    client.post("/api/auth/logout")
-    reset_token = client.post("/api/auth/forgot-password", json={"username": "hank"}).json()["reset_token"]
-    with psycopg.connect(TEST_DATABASE_URL) as conn:
-        conn.execute("UPDATE password_resets SET expires_at = '2000-01-01T00:00:00+00:00'")
-        conn.commit()
-
-    response = client.post("/api/auth/reset-password", json={"token": reset_token, "new_password": "new-password"})
-
-    assert response.status_code == 400
-
-
-def test_reset_password_invalidates_existing_sessions() -> None:
-    _signup(username="ivan", password="old-password")
-    me_before = client.get("/api/auth/me")
-    reset_token = client.post("/api/auth/forgot-password", json={"username": "ivan"}).json()["reset_token"]
-
-    client.post("/api/auth/reset-password", json={"token": reset_token, "new_password": "new-password"})
-    me_after = client.get("/api/auth/me")
-
-    assert me_before.status_code == 200
-    assert me_after.status_code == 401
+    assert forgot.status_code == 404
+    assert reset.status_code == 404
 
 
 def test_expired_session_requires_reauthentication() -> None:
@@ -1268,6 +1209,20 @@ def test_auth_rate_limit_is_per_client_ip(monkeypatch) -> None:
     assert first_ip.post("/api/auth/login", json=login).status_code == 401
     assert first_ip.post("/api/auth/login", json=login).status_code == 429
     assert second_ip.post("/api/auth/login", json=login).status_code == 401
+
+
+def test_login_rate_limit_is_per_username_whatever_the_client_ip(monkeypatch) -> None:
+    # A forged X-Forwarded-For gives each request a new IP; the per-username limit still applies.
+    monkeypatch.setattr(rate_limit.login_limiter, "max_requests", 2)
+    _signup(username="target", password="right-password")
+    guesses = [
+        TestClient(app, client=(f"10.0.0.{n}", 50000)).post("/api/auth/login", json={"username": "target", "password": "wrong-guess"})
+        for n in range(3)
+    ]
+    other_user = client.post("/api/auth/login", json={"username": "someone-else", "password": "wrong-guess"})
+
+    assert [response.status_code for response in guesses] == [401, 401, 429]
+    assert other_user.status_code == 401
 
 
 def test_rate_limit_window_expires(monkeypatch) -> None:

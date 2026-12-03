@@ -49,7 +49,7 @@ class RateLimiter:
             self._log.clear()
 
 
-# Sign-up/login/password-reset are unauthenticated by nature, so they're limited per client IP.
+# Sign-up and login are unauthenticated by nature, so they're limited per client IP.
 # In production uvicorn runs with --proxy-headers --forwarded-allow-ips="*", so request.client
 # is the visitor's IP from X-Forwarded-For (which Vercel sets) rather than the proxy's IP -
 # otherwise every visitor would share one bucket. The env override exists for the e2e suite,
@@ -57,6 +57,10 @@ class RateLimiter:
 auth_limiter = RateLimiter(
     int(os.getenv("KANBAN_AUTH_RATE_LIMIT", "20")), 60, "Too many requests. Please wait a moment and try again."
 )
+
+# Login is also limited per username. A client can send a forged X-Forwarded-For to get a
+# fresh per-IP bucket, but it can't change the account it is guessing passwords for.
+login_limiter = RateLimiter(10, 60, "Too many sign-in attempts for this account. Please wait a moment and try again.")
 
 # AI endpoints are limited per signed-in account, so one user can't spend the whole app's
 # shared Groq free-tier quota.

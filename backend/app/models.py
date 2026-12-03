@@ -99,26 +99,6 @@ class UserResponse(BaseModel):
     username: str
 
 
-class ForgotPasswordRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    username: str = Field(min_length=1, max_length=32)
-
-
-class ForgotPasswordResponse(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    message: str
-    reset_token: str | None = None
-
-
-class ResetPasswordRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    token: str = Field(min_length=1)
-    new_password: str = Field(min_length=8, max_length=128)
-
-
 class ChatMessage(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

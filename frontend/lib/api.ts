@@ -19,8 +19,8 @@ async function parseErrorDetail(response: Response): Promise<string> {
   return detail ?? `Request failed (${response.status})`;
 }
 
-// Called when a request that needs a session gets a 401: the session expired, or a password
-// reset on another device signed this one out. page.tsx uses it to return to sign-in.
+// Called when a request that needs a session gets a 401, e.g. the session expired.
+// page.tsx uses it to return to sign-in.
 let sessionExpiredListener: (() => void) | null = null;
 
 export function onSessionExpired(listener: (() => void) | null): void {
@@ -92,26 +92,6 @@ export async function getCurrentUser(): Promise<AuthUser | null> {
   if (response.status === 401) return null;
   if (!response.ok) throw new Error(await parseErrorDetail(response));
   return response.json() as Promise<AuthUser>;
-}
-
-export type ForgotPasswordResponse = {
-  message: string;
-  reset_token: string | null;
-};
-
-export function forgotPassword(username: string): Promise<ForgotPasswordResponse> {
-  return request<ForgotPasswordResponse>("/auth/forgot-password", {
-    method: "POST",
-    body: JSON.stringify({ username }),
-  });
-}
-
-export function resetPassword(token: string, newPassword: string): Promise<void> {
-  return request<void>("/auth/reset-password", {
-    method: "POST",
-    body: JSON.stringify({ token, new_password: newPassword }),
-    parseJson: false,
-  });
 }
 
 export function listBoards(): Promise<BoardSummary[]> {

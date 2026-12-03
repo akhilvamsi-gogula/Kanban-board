@@ -3,10 +3,12 @@ services:
     image: postgres:16-alpine
     environment:
       POSTGRES_USER: kanban
-      POSTGRES_PASSWORD: kanban
+      # Local development only. Set POSTGRES_PASSWORD in .env to use your own.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-kanban}
       POSTGRES_DB: kanban
     ports:
-      - "5432:5432"
+      # Bound to this machine only, so the database is not reachable from the network.
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -23,9 +25,9 @@ services:
       - path: .env
         required: false
     environment:
-      DATABASE_URL: postgresql://kanban:kanban@postgres:5432/kanban
+      DATABASE_URL: postgresql://kanban:${POSTGRES_PASSWORD:-kanban}@postgres:5432/kanban
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     depends_on:
       postgres:
         condition: service_healthy

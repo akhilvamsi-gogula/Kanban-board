@@ -15,11 +15,12 @@ The backend runs on a free hosting plan that sleeps after 15 idle minutes. The f
 - [Tech stack](#tech-stack)
 - [Quick start](#quick-start)
 - [Testing](#testing)
+- [Security notes](#security-notes)
 - [Documentation](#documentation)
 
 ## What it does
 
-- **Accounts.** Sign up, sign in, sign out and reset a password. Passwords are bcrypt-hashed. Sessions are server-side, carried by an httpOnly cookie.
+- **Accounts.** Sign up, sign in and sign out. Passwords are bcrypt-hashed. Sessions are server-side, carried by an httpOnly cookie.
 - **Boards.** Each account has one or more private boards, each with five renameable columns. Create, rename, switch and delete boards from the top bar.
 - **Cards.** Add, edit and delete cards, and drag them within and across columns with a mouse, a finger or the keyboard.
 - **AI co-pilot.** Ask a question or describe a change, for example "Add a card called Prep sprint demo to Up next and rename Review to QA". Each reply that changes the board lists exactly what changed. Removing cards waits until you click Apply. Type "undo" to revert the AI's last change.
@@ -82,8 +83,8 @@ Sign up with any username and password. Without Docker, see [docs/deployment.md]
 
 | Layer | Tool | What it proves | Size | In CI |
 |---|---|---|---|---|
-| Backend unit and integration | pytest, against a real Postgres (no database mocks) | auth, sessions, ownership, validation, the AI contract and its guardrails, file attachments, rate limits, concurrency | 145 tests | yes |
-| Frontend unit and component | Vitest + Testing Library | board operations, forms, the save queue, attachments, AI change lists and removal confirmation, the wake-up screen, session expiry | 79 tests | yes |
+| Backend unit and integration | pytest, against a real Postgres (no database mocks) | auth, sessions, ownership, validation, the AI contract and its guardrails, file attachments, rate limits, concurrency | 141 tests | yes |
+| Frontend unit and component | Vitest + Testing Library | board operations, forms, the save queue, attachments, AI change lists and removal confirmation, the wake-up screen, session expiry | 74 tests | yes |
 | End-to-end | Playwright, real browsers against a real backend and database | whole user journeys, drag and drop, phone and tablet layout | 13 scenarios x 4 device profiles | no |
 | Load | a script that simulates concurrent users | speed and data isolation with many people at once | 5 and 25 users | no |
 | AI behavior | an eval against the real Groq model | the live model still follows the rules | 10 cases | no |
@@ -126,13 +127,13 @@ Each limit is tested at the boundary and one step past it.
 
 Other cases covered by tests:
 
-- **Security and isolation.** Another account's board returns 404 on read, save, rename, delete and AI chat. Requests without a session return 401. Login never says which field was wrong. An unknown username gets the same password-reset response as a known one.
-- **Sessions and tokens.** Expired sessions are rejected. A reset token works once; expired and reused tokens fail. A password reset signs out every session of that account. A session that ends during use returns the user to sign-in with an explanation.
+- **Security and isolation.** Another account's board returns 404 on read, save, rename, delete and AI chat. Requests without a session return 401. Login never says which field was wrong.
+- **Sessions.** Expired sessions are rejected. A session that ends during use returns the user to sign-in with an explanation.
 - **Hostile and unusual input.** HTML-looking and SQL-looking text is stored and shown as plain text. Non-Latin text is stored unchanged. A null character is rejected. A 200-character word wraps inside its card.
 - **Attachments.** One generated file per format is parsed. Rejected with a clear message: a file whose contents do not match its extension (a renamed `.pdf`), a password-protected PDF, a scanned PDF with no text, a damaged Office file, a binary file named `.txt`, and an Office file that would unpack to more than 50 MB (zip bomb). An over-size upload is refused from its declared length, before the body is read. Long files are cut to a character budget and marked as shortened. A file removed before sending is not sent, even if it was still being read. Upload needs a session and counts toward the AI rate limit. Only file names are logged, never contents.
 - **Concurrency.** Sixteen simultaneous saves of one board all succeed and leave a valid board. Two simultaneous deletes cannot remove an account's last board. A slow save for a board the user has switched away from does not overwrite the board on screen.
 - **Failure handling.** A failed save rolls back and offers Retry. A database error returns a clean server error. A sleeping backend shows the wake-up screen, and an error with Try again after 90 seconds.
-- **Rate limits.** Sign-up and login: 20 requests per minute per IP. AI: 10 requests per minute per account, not shared between accounts. The limit window expires correctly.
+- **Rate limits.** Sign-up and login: 20 requests per minute per IP. Login: 10 attempts per minute per username, whatever the IP. AI: 10 requests per minute per account, not shared between accounts. The limit window expires correctly.
 
 ### Load test: concurrent users
 
@@ -194,6 +195,13 @@ uv run python eval/ai_eval.py                    # needs a running backend and G
 ```
 
 The full test reference, including known limitations and the real-device checklist, is in [docs/testing.md](docs/testing.md).
+
+## Security notes
+
+- **No password reset, by design.** This is a demo, and it deliberately collects no email address, so there is no way to prove who is asking for a reset. A reset that worked from a username alone would let anyone take over any account, so there is none. If you forget your password, sign up again.
+- **What protects an account.** Passwords are bcrypt-hashed. Sessions are random tokens stored only as SHA-256 hashes, carried in an httpOnly, SameSite=Lax cookie that is Secure in production. Every board query is scoped to its owner.
+- **Brute-force limits.** Sign-up and login are limited per client IP, and login is also limited to 10 attempts per minute per username, so guessing one account's password stays slow even from many addresses.
+- **Secrets.** `GROQ_API_KEY` and the production `DATABASE_URL` live only in the hosting providers' environment settings, never in the repository. The database credentials in `ci.yml` and `docker-compose.yml` are for a throwaway CI database and a local database bound to 127.0.0.1.
 
 ## Documentation
 

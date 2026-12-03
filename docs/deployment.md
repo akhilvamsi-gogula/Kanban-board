@@ -54,7 +54,7 @@ The Docker image starts with `uv run --no-sync`, which skips the dependency chec
 - **AI quota.** One Groq key serves every user: 8,000 tokens per minute and 1,000 requests per day on the free tier. Several people using the AI in the same minute will see "The AI is busy right now". Each account is also limited to 10 AI requests per minute.
 - **Attachments.** 4 MB per file, because Vercel caps request bodies at 4.5 MB and uploads pass through its rewrite. Photos straight from a phone camera are often larger and are refused. Each image costs a vision request against the same Groq quota.
 - **Single instance.** Rate limits are kept in memory, so they reset on restart and would not be shared between instances. Sessions are in Postgres and are not affected.
-- **No email.** Password reset shows the reset link on screen instead of emailing it.
+- **No email, no password reset.** The app collects no email, so it has no safe way to prove who is asking for a reset. A user who forgets their password signs up again.
 - **Not production-hardened.** No HTTPS enforcement in the app, no secret rotation, no OAuth. This is a deliberately small project.
 
 ## Local run

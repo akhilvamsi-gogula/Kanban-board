@@ -6,8 +6,8 @@ How the app is tested, on which devices, what the edge and boundary cases are, a
 
 | Layer | Tool | Count | Runs in CI |
 |---|---|---|---|
-| Backend unit and integration | pytest against a real Postgres | 145 tests | yes |
-| Frontend unit and component | Vitest + Testing Library (jsdom) | 79 tests in 6 files | yes |
+| Backend unit and integration | pytest against a real Postgres | 141 tests | yes |
+| Frontend unit and component | Vitest + Testing Library (jsdom) | 74 tests in 6 files | yes |
 | End-to-end | Playwright, real browsers against a real backend and database | 13 scenarios x 4 device profiles = 52 runs (48 run, 4 skipped by design) | no |
 | Load (concurrent users) | `backend/scripts/load_check.py` | 5 and 25 simultaneous users | no |
 | AI behavior | `backend/eval/ai_eval.py` against the real Groq model | 10 cases | no |
@@ -87,13 +87,13 @@ Other cases with tests:
 - **Null character** in any text is rejected (422). Postgres cannot store it.
 - **Unicode and markup.** Non-Latin text is stored unchanged. HTML and SQL-looking text is stored as a literal string and rendered as text.
 - **Other people's data.** A board id that belongs to another account returns 404, the same as one that does not exist, on read, save, rename, delete and AI chat.
-- **Sessions.** Requests without a session return 401. An expired session is rejected. A password reset signs out every session of that account. In the UI, a 401 during use returns to sign-in with "Your session has ended".
-- **Password reset tokens.** A token works once; expired, reused and unknown tokens return 400. An unknown username gets the same response as a known one.
+- **Sessions.** Requests without a session return 401. An expired session is rejected. In the UI, a 401 during use returns to sign-in with "Your session has ended".
+- **No password reset.** The forgot-password and reset-password routes return 404, and the sign-in screen offers no reset.
 - **Concurrent saves.** The UI sends one save at a time and keeps only the newest state, so an older response never overwrites a newer edit. Sixteen simultaneous saves of one board (two tabs or devices) all succeed and leave a valid board.
 - **Concurrent deletes.** Two simultaneous deletes of an account's last two boards: one succeeds, one returns 409, one board remains.
 - **Attachments.** Each supported format (PDF, DOCX, XLSX, PPTX, text, image) is parsed from a file generated in the test. Rejected with a clear 422: an unsupported type, contents that do not match the extension, a password-protected PDF, a PDF with no text, a damaged Office file, a binary file with a text extension, an empty file, an Office file that unpacks to more than 50 MB. A path in the file name is stripped. The vision call for images is mocked; a retired vision model gives "Image reading is unavailable", and an empty `GROQ_VISION_MODEL` turns image reading off. Upload requires a session and counts toward the AI limit. Only attachment names are logged. In the UI: a file is sent with one message and then cleared; a failed file is left out; a file removed while still being read never comes back; a 4th file is refused.
 - **Prompt injection through a file.** The chat request puts file text before the board and the user's request last; a backend test checks that order, and the AI eval's `attachment_spec_to_cards` case checks the real model does not follow an instruction planted in a file.
-- **Rate limits.** Sign-up, login and password reset: 20 requests per minute per IP, with the window expiring correctly. AI: 10 requests per minute per account, not shared between accounts.
+- **Rate limits.** Sign-up and login: 20 requests per minute per IP, with the window expiring correctly. Login: 10 attempts per minute per username, even when every attempt comes from a different IP. AI: 10 requests per minute per account, not shared between accounts.
 - **Failed save.** The board rolls back to its previous state and shows a Retry banner.
 - **Switching boards mid-save.** A slow save for the previous board does not overwrite the board now on screen.
 - **AI replies.** Malformed JSON, a claimed change with no `board_update`, a wrong field name, a partial update, an update that names an unknown column, a Groq timeout and a Groq 429 each have a test. All AI tests mock the Groq HTTP call, so they are fast, free and deterministic.
@@ -139,7 +139,7 @@ Backend tests need Postgres on `localhost:5432` (`docker compose up -d postgres`
 
 ```bash
 cd backend
-uv run pytest -q                                   # all 145
+uv run pytest -q                                   # all 141
 uv run pytest -q tests/test_main.py::test_name     # one test
 
 cd frontend

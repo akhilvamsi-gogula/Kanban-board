@@ -189,7 +189,7 @@ describe("Home session lifecycle", () => {
   });
 
   it("returns to sign-in with an explanation when the session ends mid-use", async () => {
-    // e.g. the 7-day session expired, or a password reset on another device ended it.
+    // e.g. the 7-day session expired.
     const user = userEvent.setup();
     const apiBoard = makeApiBoard();
     stubFetch({
